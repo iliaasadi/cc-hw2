@@ -1,0 +1,21 @@
+name: Audit registry visibility
+on:
+  push:
+    branches: [registry-access-audit]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  inventory:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Inspect only this account's exercise packages
+        run: |
+          for package in lab-queue cc-hello; do
+            path="users/$GITHUB_REPOSITORY_OWNER/packages/container/$package"
+            gh api "$path" --jq '{name,visibility,created_at,version_count,repository:.repository.full_name}' || true
+            gh api "$path/versions?per_page=100" --paginate --jq '.[] | {id,name,created_at,tags:.metadata.container.tags}' || true
+          done
