@@ -1,0 +1,40 @@
+name: Deploy a Pages tag
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: publish-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      VERSION: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check out the exact tag
+        run: |
+          git check-ref-format "refs/tags/$VERSION"
+          git fetch --no-tags origin "refs/tags/$VERSION"
+          git checkout --detach FETCH_HEAD
+      - run: python3 .github/scripts/stage-pages.py "$VERSION"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
