@@ -1,0 +1,39 @@
+name: Verify the single-platform slim image in GHCR
+on:
+  push:
+    branches: [registry-slim-retry]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  round-trip:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build, push, remove, pull and run
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          image="ghcr.io/$owner/cc-hello:slim"
+          visibility=$(curl -sS -o /dev/null -w '%{http_code}' "https://ghcr.io/token?service=ghcr.io&scope=repository:$owner/cc-hello:pull")
+          case "$visibility" in
+            401|403|404) ;;
+            *) echo "Cannot safely confirm that the package destination is private. HTTP $visibility"; exit 1 ;;
+          esac
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker pull "$image"; then
+            source=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$image")
+            test "$source" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          else
+            docker build --provenance=false -f part1/Dockerfile.slim -t "$image" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" part1
+            docker images "$image"
+            docker push "$image"
+          fi
+          digest_before=$(docker image inspect --format '{{.Id}}' "$image")
+          docker image rm "$image"
+          docker pull "$image"
+          test "$digest_before" = "$(docker image inspect --format '{{.Id}}' "$image")"
+          docker run --rm "$image"
