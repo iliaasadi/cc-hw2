@@ -26,6 +26,7 @@ docker compose -p cc-hw2 logs proxy
 
 ```sh
 python tools/concurrent_join.py --url http://127.0.0.1:8000 --drain
+python tools/concurrent_next.py --url http://127.0.0.1:8000
 docker compose -p cc-hw2 down
 ```
 
