@@ -5,8 +5,8 @@ import os
 from prometheus_client import Counter, Gauge, Histogram, generate_latest
 from redis import Redis
 from redis.backoff import NoBackoff
-from redis.retry import Retry
 from redis.exceptions import RedisError
+from redis.retry import Retry
 
 from app.queue import clean_name
 from app.server import serve
