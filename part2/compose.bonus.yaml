@@ -1,0 +1,34 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.bonus
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://db:6379/0}
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 12
+  db-exporter:
+    image: quay.io/oliver006/redis_exporter:v1.80.0
+    environment:
+      REDIS_ADDR: ${REDIS_ADDR:-redis://db:6379}
+  prometheus:
+    image: quay.io/prometheus/prometheus:v3.5.0
+    ports:
+      - "127.0.0.1:${PROM_PORT:-9090}:9090"
+    volumes:
+      - ./bonus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+volumes:
+  redis-data:
+  prometheus-data:

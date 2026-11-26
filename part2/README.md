@@ -31,3 +31,16 @@ docker compose -p cc-hw2 down
 ```
 
 `down` عادی volume را نگه می‌دارد. برای آزمایش مجدد می‌توان یک پروژهٔ Compose با نام و پورت متفاوت ساخت تا صف تازه باشد. برای مقایسه، نسخهٔ بدون قفل در commit `7950413` و حالت تک‌نسخه در tag `demo-single-app` از تاریخچهٔ مخزن قابل بازیابی‌اند.
+
+## اجرای اختیاری Redis و Prometheus
+
+این اجرا یک پروژهٔ Compose جدا دارد. `REDIS_URL` و `REDIS_ADDR` از محیط گرفته می‌شوند. Redis و exporter فقط روی شبکۀ داخلی در دسترس‌اند.
+
+```sh
+APP_PORT=18012 docker compose -p hw2-bonus -f compose.yaml -f compose.bonus.yaml up -d --build --scale app=3
+APP_PORT=18012 docker compose -p hw2-bonus -f compose.yaml -f compose.bonus.yaml restart proxy
+python tools/concurrent_join.py --url http://127.0.0.1:18012 --drain
+python tools/concurrent_next.py --url http://127.0.0.1:18012
+```
+
+Prometheus در `http://127.0.0.1:9090` است. برای بازسازی Redis، ابتدا فقط `db` را با `rm -sf db` حذف و با `up -d db` برگردانید. همان فایل‌های Compose و نام پروژه را به کار ببرید و volume را حفظ کنید. Redis با AOF و همگام‌سازی یک‌ثانیه‌ای کار می‌کند.

@@ -1,0 +1,6 @@
+*
+!app/
+!app/*.py
+!bonus/
+!bonus/server.py
+!bonus/requirements.txt

@@ -4,29 +4,40 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import perf_counter
 
 from app.queue import join, take
 
 
-def serve(host: str, port: int, data_dir: str) -> None:
+def serve(host: str, port: int, data_dir: str, *, backend=None, metrics=None) -> None:
     path = Path(data_dir) / "queue.txt"
 
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, status: int, message: str) -> None:
+        def reply(
+            self, status: int, message: str,
+            content_type: str = "text/plain; charset=utf-8",
+        ) -> None:
             payload = message.encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
+            if metrics is not None and self.path != "/metrics":
+                metrics.observe(self.path, self.command, status, perf_counter() - self.started)
 
         def do_GET(self) -> None:
+            self.started = perf_counter()
+            if self.path == "/metrics" and metrics is not None:
+                self.reply(200, metrics.render(), "text/plain; version=0.0.4; charset=utf-8")
+                return
             if self.path == "/health":
                 self.reply(200, "ok")
             else:
                 self.reply(404, "not found")
 
         def do_POST(self) -> None:
+            self.started = perf_counter()
             if self.path == "/join":
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
@@ -35,16 +46,21 @@ def serve(host: str, port: int, data_dir: str) -> None:
                     data = json.loads(self.rfile.read(size))
                     if not isinstance(data, dict):
                         raise TypeError("invalid body")
-                    number = join(path, data.get("name"))
+                    name = data.get("name")
+                    number = join(path, name) if backend is None else backend.join(name)
                 except (TypeError, ValueError):
                     self.reply(400, "invalid name")
+                except ConnectionError:
+                    self.reply(503, "database unavailable")
                 else:
                     self.reply(200, str(number))
             elif self.path == "/next":
                 try:
-                    name = take(path)
+                    name = take(path) if backend is None else backend.take()
                 except LookupError:
                     self.reply(404, "empty")
+                except ConnectionError:
+                    self.reply(503, "database unavailable")
                 else:
                     self.reply(200, name)
             else:

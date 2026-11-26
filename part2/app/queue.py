@@ -6,13 +6,18 @@ import tempfile
 from pathlib import Path
 
 
-def join(path: str | Path, name: str) -> int:
+def clean_name(name: str) -> str:
     if not isinstance(name, str) or "\n" in name or "\r" in name:
         raise ValueError("invalid name")
     name = name.strip()
     if not name or len(name) > 40:
         raise ValueError("invalid name")
 
+    return name
+
+
+def join(path: str | Path, name: str) -> int:
+    name = clean_name(name)
     path = Path(path)
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
