@@ -79,9 +79,26 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       VERSION: ${{ needs.build.outputs.version }}
       IMAGE_ID: ${{ needs.build.outputs.image_id }}
+      REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
     steps:
       - name: Confirm this commit is still the default branch head
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+      - name: Check the registry visibility before publishing from a private repository
+        if: github.event.repository.private == true
+        run: |
+          url="$GITHUB_API_URL/users/$GITHUB_REPOSITORY_OWNER/packages/container/lab-queue"
+          status=$(curl --silent --show-error --output package.json --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" "$url")
+          case "$status" in
+            200)
+              if [ "$(jq -r .visibility package.json)" != private ]; then
+                echo "A private repository cannot publish to a public lab-queue package." >&2
+                exit 1
+              fi
+              ;;
+            404) ;; # The first publish creates the package.
+            *) echo "Could not verify package visibility: HTTP $status" >&2; exit 1 ;;
+          esac
       - uses: actions/download-artifact@v4
         with:
           name: queue-image
@@ -97,6 +114,9 @@ jobs:
           else
             docker tag lab-queue:ci "$image:$VERSION"
             docker push "$image:$VERSION"
+          fi
+          if [ "$REPOSITORY_PRIVATE" = true ]; then
+            test "$(gh api "users/$GITHUB_REPOSITORY_OWNER/packages/container/lab-queue" --jq .visibility)" = private
           fi
           docker tag "$image:$VERSION" "$image:latest"
           docker push "$image:latest"
