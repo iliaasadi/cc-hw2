@@ -11,8 +11,33 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check out the exact tag and stage its site
+        run: |
+          cp .github/scripts/stage-pages.py "$RUNNER_TEMP/stage-pages.py"
+          git check-ref-format "refs/tags/$VERSION"
+          git fetch --no-tags origin "refs/tags/$VERSION"
+          git checkout --detach FETCH_HEAD
+          python3 "$RUNNER_TEMP/stage-pages.py" "$VERSION"
+          git rev-parse HEAD
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event.repository.private == false
+        with:
+          path: _site
+      - uses: actions/upload-artifact@v4
+        if: github.event.repository.private == true
+        with:
+          name: private-pages-preview
+          path: _site
+
   deploy:
     if: github.event.repository.private == false
+    needs: prepare
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -24,18 +49,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    env:
-      VERSION: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v6
-      - name: Check out the exact tag
-        run: |
-          git check-ref-format "refs/tags/$VERSION"
-          git fetch --no-tags origin "refs/tags/$VERSION"
-          git checkout --detach FETCH_HEAD
-      - run: python3 .github/scripts/stage-pages.py "$VERSION"
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
