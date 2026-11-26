@@ -1,0 +1,46 @@
+name: Restore archived versions in the private queue package
+on:
+  push:
+    branches: [restore-private-queue-versions]
+permissions:
+  contents: read
+  packages: write
+  actions: read
+jobs:
+  restore:
+    if: github.event.repository.private == true && github.repository == 'iliaasadi/cc-hw2'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Restore exact published versions from original private artifacts
+        run: |
+          path="users/$GITHUB_REPOSITORY_OWNER/packages/container/lab-queue"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lab-queue"
+          for attempt in $(seq 1 9); do
+            if visibility=$(gh api "$path" --jq .visibility); then
+              test "$visibility" = private
+              break
+            fi
+            sleep 5
+          done
+          test "${visibility:-}" = private
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          while read -r id commit digest; do
+            tag="v2026.11.27-$commit"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > image.zip
+            unzip -oq image.zip
+            docker load -i queue-image.tar.gz
+            source_commit=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' lab-queue:ci)
+            test "$source_commit" = "$commit"
+            test "$(gh api "$path" --jq .visibility)" = private
+            docker tag lab-queue:ci "$image:$tag"
+            docker push "$image:$tag" | tee pushed.log
+            grep -F "$tag: digest: sha256:$digest " pushed.log
+            rm -f image.zip queue-image.tar.gz
+          done <<'VERSIONS'
+          15153490881 75971eb9baffae45e52f790bbea2088daf19728e 0f14e9b26ae6c2cb567d65261321d9e77ef2cacf2e8f840dfe296b366a190243
+          15153535811 a1beb47198e478e597227ef2e199a5e79f425c9b f41eb138914614a3849a38821903dbd8e3b3311ee15172b7166dd16de1000477
+          15153048647 0f0086f03697d0ccf87829928d612ccf460d4519 86348a2d3d6c4d1e00ffc8d55ccddc6e49c4cbf31d62597029d196b8e3b6a69f
+          VERSIONS
+          gh api "$path" --jq '{name,visibility,version_count}'
