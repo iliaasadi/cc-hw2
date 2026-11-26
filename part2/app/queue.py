@@ -1,5 +1,8 @@
 """FIFO queue stored as one UTF-8 name per line."""
 
+import fcntl
+import os
+import tempfile
 from pathlib import Path
 
 
@@ -11,17 +14,37 @@ def join(path: str | Path, name: str) -> int:
         raise ValueError("invalid name")
 
     path = Path(path)
-    current = path.read_text(encoding="utf-8") if path.exists() else ""
-    with path.open("a", encoding="utf-8") as file:
-        file.write(name + "\n")
-    return len(current.split("\n")[:-1]) + 1
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with path.open("a+", encoding="utf-8") as file:
+            file.seek(0)
+            number = sum(1 for _ in file) + 1
+            file.write(name + "\n")
+        return number
 
 
 def take(path: str | Path) -> str:
     path = Path(path)
-    current = path.read_text(encoding="utf-8") if path.exists() else ""
-    first, _, remaining = current.partition("\n")
-    if not first:
-        raise LookupError("empty")
-    path.write_text(remaining, encoding="utf-8")
-    return first
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with path.open(encoding="utf-8") as file:
+                first = file.readline()
+                remaining = file.read()
+        except FileNotFoundError:
+            raise LookupError("empty") from None
+        if not first:
+            raise LookupError("empty")
+
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, delete=False
+            ) as file:
+                temporary = Path(file.name)
+                file.write(remaining)
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        return first.rstrip("\n")
