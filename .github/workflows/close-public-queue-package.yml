@@ -1,0 +1,29 @@
+name: Remove the public copy of the exercise queue
+on:
+  push:
+    branches: [close-public-queue-package]
+permissions:
+  contents: read
+  packages: write
+  actions: read
+jobs:
+  remove-public-copy:
+    if: github.event.repository.private == true && github.repository == 'iliaasadi/cc-hw2'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Remove only the package created during this exercise
+        run: |
+          path="users/$GITHUB_REPOSITORY_OWNER/packages/container/lab-queue"
+          for id in 15153490881 15153535811 15153048647 15154526346; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq .expired)" = false
+          done
+          info=$(gh api "$path")
+          test "$(jq -r .visibility <<< "$info")" = public
+          test "$(jq -r .created_at <<< "$info")" = 2026-11-26T20:59:41Z
+          expected="1644640741 1644640762 1644640810 1644647543 1644647545 1644647604 1644665199 1644665200 1644665247 1644689838 1644689843 1644689887"
+          actual=$(gh api "$path/versions?per_page=100" --paginate --jq '.[].id' | sort -n | paste -sd' ' -)
+          test "$actual" = "$expected"
+          gh api --method DELETE "$path" --silent
+          echo "Removed the exercise's public lab-queue package. Source tags and private build archives are retained."
