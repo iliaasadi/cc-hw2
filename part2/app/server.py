@@ -34,9 +34,9 @@ def serve(host: str, port: int, data_dir: str) -> None:
                         raise ValueError("missing body")
                     data = json.loads(self.rfile.read(size))
                     if not isinstance(data, dict):
-                        raise ValueError("invalid body")
+                        raise TypeError("invalid body")
                     number = join(path, data.get("name"))
-                except ValueError:
+                except (TypeError, ValueError):
                     self.reply(400, "invalid name")
                 else:
                     self.reply(200, str(number))
