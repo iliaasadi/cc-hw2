@@ -1,0 +1,41 @@
+name: Slim package and registry fallback
+on:
+  push:
+    branches: [codex/docker-evidence]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and round-trip the private slim image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker build -t full part1
+          docker build -f part1/Dockerfile.slim -t slim --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" part1
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cc-hello:slim"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          set -x
+          docker images full
+          docker images slim
+          docker tag slim "$image"
+          docker push "$image"
+          docker image rm "$image" slim
+          docker pull "$image"
+          docker run --rm "$image"
+      - name: Export unmodified base images for the local registry fallback
+        if: always()
+        run: |
+          docker pull python:3.12-slim
+          docker pull nginx:alpine
+          docker save python:3.12-slim nginx:alpine | gzip -1 > base-images.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: base-images
+          path: base-images.tar.gz
+          compression-level: 0
+          retention-days: 2
